@@ -179,18 +179,21 @@ class action_form extends action_settings_form {
             $this->storedmodelsettings = [$modeltemplate => $this->storedmodelsettings[$modeltemplate]];
         }
 
+        $fallbackactionname = ($modeltype === openai_base::MODEL_TYPE_IMAGE) ? 'generate_image' : 'generate_text';
+        $modelstringid = $this->get_action_string_id('model', $fallbackactionname);
+
         // Model chooser.
         $mform->addElement(
             'select',
             'modeltemplate',
-            get_string("action:{$this->actionname}:model", 'aiprovider_openai'),
+            get_string($modelstringid, 'aiprovider_openai'),
             $this->get_model_list($modeltype),
             ['data-modelchooser-field' => 'selector', 'data-storedmodelsettings' => json_encode($this->storedmodelsettings)],
         );
         $mform->setType('modeltemplate', PARAM_TEXT);
         $mform->addRule('modeltemplate', null, 'required', null, 'client');
         $mform->setDefault('modeltemplate', $defaultmodel);
-        $mform->addHelpButton('modeltemplate', "action:{$this->actionname}:model", 'aiprovider_openai');
+        $mform->addHelpButton('modeltemplate', $modelstringid, 'aiprovider_openai');
 
         $mform->addElement('hidden', 'model', $defaultmodel);
         $mform->setType('model', PARAM_TEXT);

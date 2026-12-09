@@ -31,6 +31,15 @@ use core_ai\aimodel\model_capability;
  */
 class text_feature_action extends base {
     /**
+     * Get the action name.
+     *
+     * @return string
+     */
+    public static function get_name(): string {
+        return 'Text feature action';
+    }
+
+    /**
      * Store the response.
      *
      * @param response_base $response

@@ -14,16 +14,47 @@
 // You should have received a copy of the GNU General Public License
 // along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
 
+declare(strict_types=1);
+
+namespace core_ai\tests\aiactions\fixtures;
+
+use core_ai\aiactions\base;
+use core_ai\aiactions\responses\response_base;
+use core_ai\aimodel\model_capability;
+
 /**
- * Version information.
+ * Test action with image capability.
  *
  * @package    core_ai
  * @copyright  2026, Aleti Vinod Kumar <vinod.aleti@moodle.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+class image_feature_action extends base {
+    /**
+     * Get the action name.
+     *
+     * @return string
+     */
+    public static function get_name(): string {
+        return 'Image feature action';
+    }
 
-defined('MOODLE_INTERNAL') || die();
+    /**
+     * Store the response.
+     *
+     * @param response_base $response
+     * @return int
+     */
+    public function store(response_base $response): int {
+        return 0;
+    }
 
-$plugin->version = 2026081900;
-$plugin->requires = 2024100700;
-$plugin->component = 'fake_aihooktest';
+    /**
+     * Get the model capabilities required by the action.
+     *
+     * @return model_capability[]
+     */
+    public static function required_model_capabilities(): array {
+        return [model_capability::OUTPUT_IMAGE];
+    }
+}

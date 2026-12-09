@@ -18,19 +18,43 @@ declare(strict_types=1);
 
 namespace core_ai\tests\aiactions\fixtures;
 
-use core_ai\aiactions\supported_actions;
+use core_ai\aiactions\base;
+use core_ai\aiactions\responses\response_base;
+use core_ai\aimodel\model_capability;
 
 /**
- * Registry variant without default actions.
+ * Test action requiring tool calling only.
  *
  * @package    core_ai
  * @copyright  2026, Aleti Vinod Kumar <vinod.aleti@moodle.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class supported_actions_test_registry extends supported_actions {
+class tool_calling_action extends base {
     /**
-     * Construct an empty registry.
+     * Get the action name.
+     *
+     * @return string
      */
-    public function __construct() {
+    public static function get_name(): string {
+        return 'Tool calling action';
+    }
+
+    /**
+     * Store the response.
+     *
+     * @param response_base $response
+     * @return int
+     */
+    public function store(response_base $response): int {
+        return 0;
+    }
+
+    /**
+     * Get the model capabilities required by the action.
+     *
+     * @return model_capability[]
+     */
+    public static function required_model_capabilities(): array {
+        return [model_capability::TOOL_CALLING];
     }
 }

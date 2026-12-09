@@ -23,6 +23,8 @@ use core_ai\aiactions\supported_actions;
 /**
  * Hook triggered after the supported AI actions registry is initialised.
  *
+ * The hook is dispatched while the registry is still being built. Callbacks must only call add_action().
+ *
  * @package    core_ai
  * @copyright  2026, Aleti Vinod Kumar <vinod.aleti@moodle.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later

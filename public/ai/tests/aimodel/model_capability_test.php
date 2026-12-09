@@ -16,7 +16,11 @@
 
 namespace core_ai\aimodel;
 
+use aiprovider_openai\process_generate_image;
+use aiprovider_openai\process_generate_text;
 use aiprovider_openai\provider;
+use coding_exception;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Tests for AI model capabilities.
@@ -28,35 +32,30 @@ use aiprovider_openai\provider;
 #[\PHPUnit\Framework\Attributes\CoversClass(model_capability::class)]
 final class model_capability_test extends \advanced_testcase {
     /**
-     * Test text processor resolution.
+     * Data provider for test_get_processor_class.
+     *
+     * @return \Generator
      */
-    public function test_text_generation_processor_resolution(): void {
-        $provider = new provider(
-            enabled: true,
-            name: 'test',
-            config: '{}',
-        );
-
-        $this->assertEquals(
-            '\\aiprovider_openai\\process_generate_text',
-            '\\' . model_capability::OUTPUT_TEXT->get_processor_class($provider),
-        );
+    public static function processor_class_provider(): \Generator {
+        yield 'text' => [model_capability::OUTPUT_TEXT, process_generate_text::class];
+        yield 'image' => [model_capability::OUTPUT_IMAGE, process_generate_image::class];
     }
 
     /**
-     * Test image processor resolution.
+     * Test processor resolution.
+     *
+     * @param model_capability $capability The model capability.
+     * @param string $expected The expected processor class name.
      */
-    public function test_image_generation_processor_resolution(): void {
+    #[DataProvider('processor_class_provider')]
+    public function test_get_processor_class(model_capability $capability, string $expected): void {
         $provider = new provider(
             enabled: true,
             name: 'test',
             config: '{}',
         );
 
-        $this->assertEquals(
-            '\\aiprovider_openai\\process_generate_image',
-            '\\' . model_capability::OUTPUT_IMAGE->get_processor_class($provider),
-        );
+        $this->assertSame($expected, $capability->get_processor_class($provider));
     }
 
     /**
@@ -68,5 +67,20 @@ final class model_capability_test extends \advanced_testcase {
             model_capability::OUTPUT_IMAGE,
             model_capability::TOOL_CALLING,
         ], model_capability::cases());
+    }
+
+    /**
+     * Test tool calling is rejected until it is supported.
+     */
+    public function test_tool_calling_processor_is_not_supported(): void {
+        $provider = new provider(
+            enabled: true,
+            name: 'test',
+            config: '{}',
+        );
+
+        $this->expectException(coding_exception::class);
+        $this->expectExceptionMessage('Tool calling is not supported yet.');
+        model_capability::TOOL_CALLING->get_processor_class($provider);
     }
 }

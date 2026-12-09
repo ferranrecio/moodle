@@ -73,12 +73,14 @@ class provider extends \core_ai\provider {
         $customdata = [
                 'actionname' => $actionname,
                 'action' => $action,
+                'providername' => 'aiprovider_azureai',
         ];
+        $formdata = ['action' => $action];
         if (in_array(model_capability::OUTPUT_TEXT, $actioncapabilities, true)) {
-            $mform = new form\action_generate_text_form(customdata: $customdata);
+            $mform = new form\action_generate_text_form(customdata: $customdata, ajaxformdata: $formdata);
             return $mform->get_defaults();
         } else if (in_array(model_capability::OUTPUT_IMAGE, $actioncapabilities, true)) {
-            $mform = new form\action_generate_image_form(customdata: $customdata);
+            $mform = new form\action_generate_image_form(customdata: $customdata, ajaxformdata: $formdata);
             return $mform->get_defaults();
         }
 

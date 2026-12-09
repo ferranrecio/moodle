@@ -18,6 +18,7 @@ declare(strict_types=1);
 
 namespace core_ai\aimodel;
 
+use core\exception\coding_exception;
 use core_ai\provider;
 
 /**
@@ -42,7 +43,7 @@ enum model_capability {
         return match ($this) {
             self::OUTPUT_TEXT => self::build_processor_class($provider, 'process_generate_text'),
             self::OUTPUT_IMAGE => self::build_processor_class($provider, 'process_generate_image'),
-            self::TOOL_CALLING => throw new \coding_exception('Tool calling is not supported yet.'),
+            self::TOOL_CALLING => throw new coding_exception('Tool calling is not supported yet.'),
         };
     }
 
@@ -54,7 +55,6 @@ enum model_capability {
      * @return string
      */
     private static function build_processor_class(provider $provider, string $processorname): string {
-        $pluginnamespace = strstr($provider::class, '\\', true);
-        return $pluginnamespace . '\\' . $processorname;
+        return $provider->provider . '\\' . $processorname;
     }
 }

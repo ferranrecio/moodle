@@ -17,13 +17,19 @@
 namespace core_ai;
 
 use aiplacement_editor\tests\aiactions\custom_action;
-use core_ai\aimodel\model_capability;
+use aiprovider_openai\process_generate_text;
 use core_ai\aiactions\generate_image;
 use core_ai\aiactions\generate_text;
 use core_ai\aiactions\summarise_text;
 use core_ai\aiactions\explain_text;
 use core_ai\aiactions\responses\response_generate_image;
 use core_ai\aiactions\responses\response_generic;
+use core_ai\aiactions\responses\response_summarise_text;
+use core_ai\tests\aiactions\fixtures\featureless_action;
+use core_ai\tests\aiactions\fixtures\multi_capability_action;
+use core_ai\tests\aiactions\fixtures\tool_calling_action;
+use core\exception\coding_exception;
+use GuzzleHttp\Psr7\Response;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -92,8 +98,8 @@ final class manager_test extends \advanced_testcase {
         $manager = \core\di::get(manager::class);
         $actions = $manager->get_supported_actions('aiprovider_openai');
 
-        // Assert array keys match the expected actions.
-        $this->assertEquals([
+        // Assert the actions are sorted by their display name.
+        $this->assertSame([
             explain_text::class,
             generate_image::class,
             generate_text::class,
@@ -121,6 +127,19 @@ final class manager_test extends \advanced_testcase {
 
         $this->expectException(\coding_exception::class);
         $manager->set_action_state('aiplacement_editor', \stdClass::class, 1);
+    }
+
+    /**
+     * Test setting the enabled state of an action the provider does not support.
+     */
+    public function test_set_action_state_rejects_action_unsupported_by_provider(): void {
+        $this->resetAfterTest();
+        $manager = \core\di::get(manager::class);
+        $provider = $manager->create_provider_instance(classname: '\aiprovider_deepseek\provider', name: 'dummy');
+
+        $this->expectException(coding_exception::class);
+        $this->expectExceptionMessage('Action is not supported by provider: ' . generate_image::class);
+        $manager->set_action_state('aiprovider_deepseek', generate_image::class, 1, $provider->id);
     }
 
     /**
@@ -615,6 +634,7 @@ final class manager_test extends \advanced_testcase {
 
         // Success should be false as there are no enabled providers.
         $result = $managermock->process_action($action);
+        $this->assertInstanceOf(response_generate_image::class, $result);
         $this->assertFalse($result->get_success());
     }
 
@@ -630,39 +650,6 @@ final class manager_test extends \advanced_testcase {
         $this->assertInstanceOf(response_generic::class, $result);
         $this->assertFalse($result->get_success());
         $this->assertSame(custom_action::class, $result->get_actionname());
-    }
-
-    /**
-     * Test process_action uses the response class declared by a custom action when no provider is available.
-     */
-    public function test_process_action_without_provider_uses_custom_response_class(): void {
-        $this->resetAfterTest();
-
-        $action = new class (contextid: 1) extends aiactions\base {
-            /**
-             * Store the action response.
-             *
-             * @param aiactions\responses\response_base $response The response to store.
-             * @return int The stored action ID.
-             */
-            public function store(aiactions\responses\response_base $response): int {
-                return 0;
-            }
-
-            /**
-             * Get the class name of the response object.
-             *
-             * @return string The response class name.
-             */
-            public static function get_response_classname(): string {
-                return aiactions\responses\response_generate_image::class;
-            }
-        };
-
-        $result = \core\di::get(manager::class)->process_action($action);
-
-        $this->assertInstanceOf(aiactions\responses\response_generate_image::class, $result);
-        $this->assertFalse($result->get_success());
     }
 
     /**
@@ -1104,6 +1091,40 @@ final class manager_test extends \advanced_testcase {
     }
 
     /**
+     * Test text actions are processed by the provider text generation processor.
+     */
+    public function test_call_action_provider_uses_generate_text_processor_for_summarise(): void {
+        $this->resetAfterTest();
+        $this->setUser($this->getDataGenerator()->create_user());
+
+        ['mock' => $mock] = $this->get_mocked_http_client();
+        $mock->append(new Response(
+            200,
+            ['Content-Type' => 'application/json'],
+            file_get_contents(self::get_fixture_path('aiprovider_openai', 'text_request_success.json')),
+        ));
+
+        $manager = \core\di::get(manager::class);
+        $provider = $manager->create_provider_instance(
+            classname: '\aiprovider_openai\provider',
+            name: 'dummy',
+            config: ['apikey' => 'goeshere'],
+        );
+        $action = new summarise_text(
+            contextid: 1,
+            userid: 1,
+            prompttext: 'This is a test prompt',
+        );
+
+        // The deprecated process_summarise_text processor would emit a deprecation notice and fail this test.
+        $method = new \ReflectionMethod($manager, 'call_action_provider');
+        $result = $method->invoke($manager, $provider, $action);
+
+        $this->assertInstanceOf(response_summarise_text::class, $result);
+        $this->assertTrue($result->get_success());
+    }
+
+    /**
      * Test mixed capability actions are treated as text generators.
      */
     public function test_get_action_processor_class_prefers_text_for_mixed_capabilities(): void {
@@ -1118,19 +1139,69 @@ final class manager_test extends \advanced_testcase {
 
         $method = new \ReflectionMethod($manager, 'get_action_processor_class');
 
-        $processorclass = $method->invoke(
-            $manager,
-            $provider,
-            [
-                model_capability::OUTPUT_IMAGE,
-                model_capability::OUTPUT_TEXT,
-            ],
-        );
+        $processorclass = $method->invoke($manager, $provider, new multi_capability_action(contextid: 1));
 
-        $this->assertSame(
-            'aiprovider_openai\process_generate_text',
-            $processorclass
+        $this->assertSame(process_generate_text::class, $processorclass);
+    }
+
+    /**
+     * Test actions without capabilities cannot be processed.
+     */
+    public function test_get_action_processor_class_rejects_action_without_capabilities(): void {
+        $this->resetAfterTest();
+
+        $manager = \core\di::get(manager::class);
+        $provider = $manager->create_provider_instance(
+            classname: '\aiprovider_openai\provider',
+            name: 'dummy',
+            config: ['apikey' => 'goeshere'],
         );
+        $method = new \ReflectionMethod($manager, 'get_action_processor_class');
+
+        $this->expectException(coding_exception::class);
+        $this->expectExceptionMessage('AI action does not declare any capabilities: ' . featureless_action::class);
+        $method->invoke($manager, $provider, new featureless_action(contextid: 1));
+    }
+
+    /**
+     * Test actions without an output capability cannot be processed.
+     */
+    public function test_get_action_processor_class_rejects_action_without_output_capability(): void {
+        $this->resetAfterTest();
+
+        $manager = \core\di::get(manager::class);
+        $provider = $manager->create_provider_instance(
+            classname: '\aiprovider_openai\provider',
+            name: 'dummy',
+            config: ['apikey' => 'goeshere'],
+        );
+        $method = new \ReflectionMethod($manager, 'get_action_processor_class');
+
+        $this->expectException(coding_exception::class);
+        $this->expectExceptionMessage('No supported output capability found for AI action.');
+        $method->invoke($manager, $provider, new tool_calling_action(contextid: 1));
+    }
+
+    /**
+     * Test providers without the required processor cannot process the action.
+     */
+    public function test_get_action_processor_class_rejects_provider_without_processor(): void {
+        $provider = new class (enabled: true, name: 'dummy', config: '{}') extends provider {
+            /**
+             * Get the list of actions that this provider supports.
+             *
+             * @return array
+             */
+            public static function get_action_list(): array {
+                return [];
+            }
+        };
+        $method = new \ReflectionMethod(manager::class, 'get_action_processor_class');
+        $processorclass = "{$provider->provider}\\process_generate_text";
+
+        $this->expectException(coding_exception::class);
+        $this->expectExceptionMessage("AI provider {$provider->provider} has no processor {$processorclass}");
+        $method->invoke(null, $provider, new summarise_text(contextid: 1, userid: 1, prompttext: 'This is a test prompt'));
     }
 
     /**
@@ -1281,6 +1352,28 @@ final class manager_test extends \advanced_testcase {
 
         $this->assertTrue($manager->is_action_available(generate_text::class));
         $this->assertNull($PAGE->get_where_theme_was_initialised());
+    }
+
+    /**
+     * Test actions missing from the stored provider configuration are available.
+     */
+    public function test_is_action_available_for_action_missing_from_stored_config(): void {
+        $this->resetAfterTest();
+        $this->create_ai_provider(['generate_text'], \aiprovider_openai\provider::class);
+
+        $this->assertTrue(\core\di::get(manager::class)->is_action_available(summarise_text::class));
+    }
+
+    /**
+     * Test actions are available when the stored provider configuration is not an array.
+     */
+    public function test_is_action_available_with_non_array_stored_config(): void {
+        global $DB;
+        $this->resetAfterTest();
+        $this->create_ai_provider([], \aiprovider_openai\provider::class);
+        $DB->set_field('ai_providers', 'actionconfig', 'null');
+
+        $this->assertTrue(\core\di::get(manager::class)->is_action_available(generate_text::class));
     }
 
     /**

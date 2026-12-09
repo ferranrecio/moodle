@@ -18,7 +18,7 @@ declare(strict_types=1);
 
 namespace core_ai\aiactions;
 
-use coding_exception;
+use core\exception\coding_exception;
 use core\hook\manager;
 use core_ai\hook\after_supported_ai_actions_registration;
 use core_ai\aimodel\model_capability;
@@ -30,20 +30,19 @@ use core_ai\aimodel\model_capability;
  * @copyright  2026, Aleti Vinod Kumar <vinod.aleti@moodle.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class supported_actions {
+final class supported_actions {
     /** @var string[] $actions */
-    protected array $actions = [];
-
-    /** @var manager $hookmanager The shared hook manager. */
-    private readonly manager $hookmanager;
+    private array $actions = [];
 
     /**
      * Constructor.
      *
      * @param manager $hookmanager The shared hook manager, resolved by the DI container.
      */
-    public function __construct(manager $hookmanager) {
-        $this->hookmanager = $hookmanager;
+    public function __construct(
+        /** @var manager $hookmanager The shared hook manager. */
+        private readonly manager $hookmanager,
+    ) {
         $this->add_action(summarise_text::class);
         $this->add_action(explain_text::class);
         $this->add_action(generate_text::class);

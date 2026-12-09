@@ -18,17 +18,18 @@ declare(strict_types=1);
 
 namespace core_ai\aiactions;
 
-defined('MOODLE_INTERNAL') || die();
-
+use aiprovider_openai\provider as openai_provider;
 use core\di;
-use coding_exception;
+use core\exception\coding_exception;
+use core\hook\manager as hook_manager;
 use core_ai\aimodel\model_capability;
 use core_ai\tests\aiactions\fixtures\featureless_action;
 use core_ai\tests\aiactions\fixtures\hook_registered_action;
 use core_ai\tests\aiactions\fixtures\invalid_capability_action;
 use core_ai\tests\aiactions\fixtures\multi_capability_action;
-use core_ai\tests\aiactions\fixtures\supported_actions_test_registry;
 use core_ai\tests\aiactions\fixtures\text_feature_action;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
 /**
@@ -38,41 +39,13 @@ use stdClass;
  * @copyright  2026, Aleti Vinod Kumar <vinod.aleti@moodle.com>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-#[\PHPUnit\Framework\Attributes\CoversClass(supported_actions::class)]
+#[CoversClass(supported_actions::class)]
 final class supported_actions_test extends \advanced_testcase {
-    /**
-     * Register a fake plugin for hook tests.
-     */
-    protected function setup_aihooktest_plugin(): void {
-        global $CFG;
-
-        $this->add_mocked_plugintype('fake', "{$CFG->dirroot}/ai/tests/fixtures/hook/fakeplugins");
-        $this->add_mocked_plugin('fake', 'aihooktest', "{$CFG->dirroot}/ai/tests/fixtures/hook/fakeplugins/aihooktest");
-    }
-
-    /**
-     * Create a registry instance without core defaults.
-     *
-     * @return supported_actions
-     */
-    private function create_empty_registry(): supported_actions {
-        return new supported_actions_test_registry();
-    }
-
-    /**
-     * Create a registry with the configured hook manager.
-     *
-     * @return supported_actions
-     */
-    private function create_registry(): supported_actions {
-        return new supported_actions(di::get(\core\hook\manager::class));
-    }
-
     /**
      * Test core registry contents.
      */
     public function test_default_core_actions_are_registered(): void {
-        $registry = $this->create_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
         $this->assertSame([
             explain_text::class,
@@ -89,22 +62,39 @@ final class supported_actions_test extends \advanced_testcase {
      * Test add_action registers a valid AI action.
      */
     public function test_add_action_registers_valid_ai_action(): void {
-        $registry = $this->create_empty_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
         $registry->add_action(text_feature_action::class);
 
-        $this->assertSame([
+        $this->assertContains(
             text_feature_action::class,
-        ], $registry->get_actions_from_model_capabilities([
-            model_capability::OUTPUT_TEXT,
-        ]));
+            $registry->get_actions_from_model_capabilities([model_capability::OUTPUT_TEXT]),
+        );
+    }
+
+    /**
+     * Test add_action ignores actions that are already registered.
+     */
+    public function test_add_action_ignores_duplicates(): void {
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
+
+        $registry->add_action(generate_text::class);
+        $registry->add_action(text_feature_action::class);
+        $registry->add_action(text_feature_action::class);
+
+        $this->assertSame([
+            explain_text::class,
+            generate_text::class,
+            summarise_text::class,
+            text_feature_action::class,
+        ], $registry->get_actions_from_model_capabilities([model_capability::OUTPUT_TEXT]));
     }
 
     /**
      * Test add_action rejects non AI action classes.
      */
     public function test_add_action_rejects_non_ai_action(): void {
-        $registry = $this->create_empty_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
         $this->expectException(coding_exception::class);
         $this->expectExceptionMessage('Unsupported AI action class: stdClass');
@@ -116,7 +106,7 @@ final class supported_actions_test extends \advanced_testcase {
      * Test add_action rejects invalid required capabilities.
      */
     public function test_add_action_rejects_invalid_capabilities(): void {
-        $registry = $this->create_empty_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
         $this->expectException(coding_exception::class);
         $this->expectExceptionMessage('Invalid capability returned by ' . invalid_capability_action::class);
@@ -128,7 +118,7 @@ final class supported_actions_test extends \advanced_testcase {
      * Test text capability filtering.
      */
     public function test_get_actions_from_model_capabilities_for_text(): void {
-        $registry = $this->create_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
         $this->assertSame([
             explain_text::class,
@@ -143,7 +133,7 @@ final class supported_actions_test extends \advanced_testcase {
      * Test image capability filtering.
      */
     public function test_get_actions_from_model_capabilities_for_image(): void {
-        $registry = $this->create_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
         $this->assertSame([
             generate_image::class,
@@ -156,66 +146,74 @@ final class supported_actions_test extends \advanced_testcase {
      * Test multi-capability actions require all capabilities.
      */
     public function test_get_actions_from_model_capabilities_requires_all_capabilities(): void {
-        $registry = $this->create_empty_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
         $registry->add_action(multi_capability_action::class);
 
-        $this->assertSame([], $registry->get_actions_from_model_capabilities([
-            model_capability::OUTPUT_TEXT,
-        ]));
-
-        $this->assertSame([
+        $this->assertNotContains(
             multi_capability_action::class,
-        ], $registry->get_actions_from_model_capabilities([
-            model_capability::OUTPUT_TEXT,
-            model_capability::OUTPUT_IMAGE,
-        ]));
+            $registry->get_actions_from_model_capabilities([model_capability::OUTPUT_TEXT]),
+        );
+        $this->assertContains(
+            multi_capability_action::class,
+            $registry->get_actions_from_model_capabilities([model_capability::OUTPUT_TEXT, model_capability::OUTPUT_IMAGE]),
+        );
     }
 
     /**
      * Test empty capability list.
      */
     public function test_get_actions_from_model_capabilities_with_empty_capability_list(): void {
-        $registry = $this->create_registry();
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
         $this->assertSame([], $registry->get_actions_from_model_capabilities([]));
     }
 
     /**
-     * Test no matching capabilities.
+     * Data provider for test_get_actions_from_model_capabilities_with_no_matches.
+     *
+     * @return \Generator
      */
-    public function test_get_actions_from_model_capabilities_with_no_matches(): void {
-        $registry = $this->create_empty_registry();
+    public static function no_matching_actions_provider(): \Generator {
+        yield 'action without capabilities for text' => [featureless_action::class, [model_capability::OUTPUT_TEXT]];
+        yield 'action without capabilities for image' => [featureless_action::class, [model_capability::OUTPUT_IMAGE]];
+        yield 'action without capabilities for text and image' => [
+            featureless_action::class,
+            [model_capability::OUTPUT_TEXT, model_capability::OUTPUT_IMAGE],
+        ];
+        yield 'text action for image' => [text_feature_action::class, [model_capability::OUTPUT_IMAGE]];
+        yield 'text action for tool calling' => [text_feature_action::class, [model_capability::TOOL_CALLING]];
+    }
 
-        $registry->add_action(featureless_action::class);
-        $registry->add_action(text_feature_action::class);
+    /**
+     * Test actions are not returned when the model capabilities do not match.
+     *
+     * @param string $action The action class name.
+     * @param model_capability[] $modelcapabilities The model capabilities.
+     */
+    #[DataProvider('no_matching_actions_provider')]
+    public function test_get_actions_from_model_capabilities_with_no_matches(string $action, array $modelcapabilities): void {
+        $registry = new supported_actions(hook_manager::phpunit_get_instance([]));
 
-        $this->assertSame([], $registry->get_actions_from_model_capabilities([
-            model_capability::OUTPUT_IMAGE,
-        ]));
+        $registry->add_action($action);
+
+        $this->assertNotContains($action, $registry->get_actions_from_model_capabilities($modelcapabilities));
     }
 
     /**
      * Test hook registration.
      */
-    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
     public function test_hook_registration_can_add_actions(): void {
-        $this->resetAfterTest(true);
-
-        $this->setup_aihooktest_plugin();
-        di::set(
-            \core\hook\manager::class,
-            \core\hook\manager::phpunit_get_instance([
-                'fake_aihooktest' => __DIR__ . '/../fixtures/hook/fakeplugins/aihooktest/db/hooks.php',
-            ]),
-        );
-
         require_once(__DIR__ . '/../fixtures/hook/fakeplugins/aihooktest/classes/hook_callbacks.php');
-
-        $registry = $this->create_registry();
+        di::set(hook_manager::class, hook_manager::phpunit_get_instance([
+            'fake_aihooktest' => __DIR__ . '/../fixtures/hook/fakeplugins/aihooktest/db/hooks.php',
+        ]));
+        $registry = new supported_actions(di::get(hook_manager::class));
+        di::set(supported_actions::class, $registry);
 
         $this->assertContains(
             hook_registered_action::class,
             $registry->get_actions_from_model_capabilities([model_capability::OUTPUT_TEXT]),
         );
+        $this->assertContains(hook_registered_action::class, openai_provider::get_action_list());
     }
 }
